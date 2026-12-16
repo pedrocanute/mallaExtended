@@ -18,7 +18,4 @@ Cartão do Trello:
 - [ ] Revisei os arquivos e os commits.
 - [ ] Testei o fluxo afetado no Xcode ou expliquei o que não consegui testar.
 
-## Justificativa para PR grande
-
-<!-- Entre 501 e 800 linhas, explique na mesma linha abaixo por que a mudança precisa ficar em um único PR. Acima de 800, divida o PR. -->
-Justificativa:
+<!-- O bot soma adições e remoções. De 2.001 a 3.000 linhas, há apenas um aviso. Acima de 3.000, divida a entrega. Testes são contados à parte. -->
