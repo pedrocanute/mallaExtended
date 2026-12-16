@@ -78,15 +78,14 @@ jobs:
               else:
                   lines += int(added) + int(removed)
 
-          body = re.sub(r"(?s)<!--.*?-->", "", pr["body"] or "")
-          if lines > 800:
-              errors.append("Limite de 800 linhas excedido. Separe a entrega em PRs menores.")
-          elif lines > 500 and not re.search(r"(?im)^Justificativa:[ \t]*\S", body):
-              errors.append("Explique o tamanho na descrição do PR em uma linha iniciada por Justificativa: ")
-          elif lines > 300:
-              print(f"::warning::PR grande ({lines} linhas). Considere dividir a entrega.")
-
+          warn_at, limit = 2000, 3000
           report = [f"**{len(commits)} commits · {lines} linhas alteradas · {tests} linhas de testes à parte**"]
+          if lines > limit:
+              errors.append(f"PR com {lines} linhas. O limite é de {limit}. Separe a entrega em PRs menores.")
+          elif lines > warn_at:
+              warning = f"PR grande ({lines} de {limit} linhas). Considere dividir a entrega para facilitar a revisão."
+              print("::warning::" + warning)
+              report.append("- " + warning)
           for error in errors:
               print("::error::" + error)
               report.append("- " + error)

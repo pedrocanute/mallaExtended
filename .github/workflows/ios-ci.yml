@@ -12,17 +12,71 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ios:
-    name: iOS Build and Unit Tests
+  scope:
+    name: Identificar alterações do PR
     if: github.repository == 'pedrocanute/mallaExtended'
-    runs-on: xcode-27
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.changes.outputs.build }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: changes
+        name: Verificar se o PR afeta o app
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: python
+        run: |
+          import os, subprocess
+          from pathlib import PurePosixPath
+
+          def docs_or_ci(path):
+              if str(path) in {".swiftlint.yml", ".github/PULL_REQUEST_TEMPLATE.md"}:
+                  return True
+              if path.parent == PurePosixPath(".github/workflows"):
+                  return path.suffix in {".yml", ".yaml"}
+              if path.parts[0].lower() in {"docs", "documentation", "documentacao", "documentação"}:
+                  return True
+              return path.suffix.lower() in {".md", ".mdx", ".rst"}
+
+          # Sem detecção de renomes, mover código para docs também conta como remoção no app.
+          refs = os.environ["BASE"] + "..." + os.environ["HEAD_SHA"]
+          diff = subprocess.check_output(["git", "diff", "--name-only", "-z", "--no-renames", refs, "--"])
+          paths = [PurePosixPath(os.fsdecode(p)) for p in diff.split(b"\0") if p]
+          build = not paths or not all(map(docs_or_ci, paths))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("build=" + str(build).lower(), file=out)
+
+  ios:
+    name: iOS Build and Unit Tests
+    needs: scope
+    if: ${{ !cancelled() && github.repository == 'pedrocanute/mallaExtended' }}
+    runs-on: ${{ needs.scope.outputs.build == 'true' && 'xcode-27' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - name: Bloquear se a análise do PR falhar
+        if: needs.scope.result != 'success' || (needs.scope.outputs.build != 'true' && needs.scope.outputs.build != 'false')
+        run: |
+          echo "::error::Não foi possível determinar os arquivos alterados."
+          exit 1
+
+      - name: Dispensar compilação para documentação e configuração do bot
+        if: needs.scope.outputs.build == 'false'
+        run: |
+          echo "Somente documentação ou configuração do bot. Build e testes de iOS dispensados." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v6
+        if: needs.scope.outputs.build == 'true'
         with:
           persist-credentials: false
 
       - name: Selecionar Xcode e simulador
+        if: needs.scope.outputs.build == 'true'
         shell: bash
         run: |
           # O formato project.xcproj requer uma versão recente do Xcode.
@@ -51,6 +105,7 @@ jobs:
           PY
 
       - name: Compilar o app e executar MallaTests
+        if: needs.scope.outputs.build == 'true'
         shell: bash
         run: |
           xcodebuild -version
