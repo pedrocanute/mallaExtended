@@ -17,6 +17,8 @@ jobs:
     name: PR policy
     if: github.repository == 'pedrocanute/mallaExtended'
     runs-on: ubuntu-latest
+    outputs:
+      report: ${{ steps.policy.outputs.report }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
@@ -25,6 +27,7 @@ jobs:
           persist-credentials: false
 
       - name: Conferir branch, commits e tamanho do PR
+        id: policy
         shell: python
         run: |
           import json, os, re, subprocess
@@ -87,5 +90,39 @@ jobs:
           for error in errors:
               print("::error::" + error)
               report.append("- " + error)
-          summary.write_text("\n\n".join(report))
+          message = "\n\n".join(report)
+          summary.write_text(message)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("report=" + json.dumps(message[:4000], ensure_ascii=False), file=output)
           raise SystemExit(bool(errors))
+
+  feedback:
+    name: PR feedback
+    needs: validate
+    if: >-
+      ${{ !cancelled() && github.repository == 'pedrocanute/mallaExtended' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          needs.validate.outputs.report != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Atualizar um único comentário no PR interno
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPORT: ${{ needs.validate.outputs.report }}
+          RESULT: ${{ needs.validate.result }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/issues"
+          marker='<!-- malla-pr-policy -->'
+          existing=$(gh api --paginate "$endpoint/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- malla-pr-policy -->"))) | .id' | head -1)
+          title="Revisar antes do merge"
+          if [[ "$RESULT" == success ]]; then title="Validação de branch, commits e tamanho aprovada"; fi
+          body=$(printf '%s\n### %s\n\n%s\n\n[Detalhes da validação](%s/actions/runs/%s)' "$marker" "$title" "$(jq -r . <<< "$REPORT")" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          if [[ -n "$existing" ]]; then
+            gh api --silent -X PATCH "$endpoint/comments/$existing" -f body="$body"
+          else
+            gh api --silent -X POST "$endpoint/$PR/comments" -f body="$body"
+          fi
