@@ -41,8 +41,9 @@ jobs:
           devices = json.loads(subprocess.check_output(
               ["xcrun", "simctl", "list", "devices", "available", "--json"]
           ))["devices"]
-          phones = [(tuple(map(int, runtime.split("iOS-")[-1].split("-"))), device["udid"])
-                    for runtime, group in devices.items() if ".iOS-" in runtime
+          phones = [(tuple(map(int, match[1].split("-"))), device["udid"])
+                    for runtime, group in devices.items()
+                    if (match := re.search(r"\.iOS-(\d+(?:-\d+)*)", runtime))
                     for device in group if device["name"].startswith("iPhone")]
           if not phones:
               raise SystemExit("Nenhum simulador de iPhone disponível.")
