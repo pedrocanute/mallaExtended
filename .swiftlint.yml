@@ -1,0 +1,23 @@
+# O aviso vale para o arquivo alterado inteiro, inclusive linhas preexistentes.
+only_rules:
+  - force_cast
+  - force_try
+  - force_unwrapping
+  - identifier_name
+  - function_body_length
+  - file_length
+  - cyclomatic_complexity
+  - trailing_whitespace
+  - colon
+  - comma
+  - operator_usage_whitespace
+
+identifier_name:
+  min_length: 2
+  excluded: [x, y, i, j]
+function_body_length:
+  warning: 60
+file_length:
+  warning: 500
+cyclomatic_complexity:
+  warning: 12

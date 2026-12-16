@@ -1,0 +1,60 @@
+name: Malla iOS
+
+on:
+  pull_request:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: malla-ios-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: iOS Build and Unit Tests
+    if: github.repository == 'pedrocanute/mallaExtended'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Selecionar Xcode e simulador
+        shell: bash
+        run: |
+          # O formato project.xcproj requer uma versão recente do Xcode.
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import glob, json, os, re, subprocess
+          versions = {}
+          for app in glob.glob("/Applications/Xcode_27.*.app"):
+              match = re.fullmatch(r"Xcode_(27\.\d+(?:\.\d+)?)\.app", os.path.basename(app))
+              if match:
+                  versions[tuple(map(int, match[1].split(".")))] = app
+          if max(versions, default=()) < (27, 2):
+              raise SystemExit("Xcode 27.2 ou mais recente não encontrado.")
+          developer = versions[max(versions)] + "/Contents/Developer"
+          os.environ["DEVELOPER_DIR"] = developer
+          print("DEVELOPER_DIR=" + developer)
+          devices = json.loads(subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "--json"]
+          ))["devices"]
+          phones = [(tuple(map(int, runtime.split("iOS-")[-1].split("-"))), device["udid"])
+                    for runtime, group in devices.items() if ".iOS-" in runtime
+                    for device in group if device["name"].startswith("iPhone")]
+          if not phones:
+              raise SystemExit("Nenhum simulador de iPhone disponível.")
+          print("SIMULATOR_ID=" + max(phones)[1])
+          PY
+
+      - name: Compilar o app e executar MallaTests
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcodebuild test \
+            -project Malla/Malla.xcodeproj -scheme Malla -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -only-testing:MallaTests -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO
