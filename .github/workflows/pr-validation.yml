@@ -1,0 +1,128 @@
+name: PR validation
+
+on:
+  pull_request:
+    branches: [dev]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: PR policy
+    if: github.repository == 'pedrocanute/mallaExtended'
+    runs-on: ubuntu-latest
+    outputs:
+      report: ${{ steps.policy.outputs.report }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Conferir branch, commits e tamanho do PR
+        id: policy
+        shell: python
+        run: |
+          import json, os, re, subprocess
+          from pathlib import Path
+
+          pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
+          base, head = pr["base"]["sha"], pr["head"]["sha"]
+          branch = pr["head"]["ref"]
+          source = (pr["head"]["repo"] or {}).get("full_name", "")
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          if source.lower() == "ifuii/malla" and branch == "dev":
+              summary.write_text("Sincronização da dev original. Revisão humana e testes continuam necessários.")
+              raise SystemExit(0)
+
+          def git(*args):
+              return subprocess.check_output(["git", *args]).decode("utf-8", "replace")
+
+          errors = []
+          word = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+          if not re.fullmatch(rf"(feature|fixes|refact)/{word}/{word}", branch):
+              errors.append("Use uma branch como feature/calendar/add-event, fixes/calendar/fix-date ou refact/calendar/extract-service.")
+
+          commits = git("rev-list", f"{base}..{head}").splitlines()
+          invalid = []
+          for sha in commits:
+              subject = git("show", "-s", "--format=%B", sha).split("\n", 1)[0]
+              if (not re.fullmatch(r"(feat|fix|refact|chore): [a-z]+ \S.*", subject)
+                  or subject != subject.lower() or subject != subject.rstrip()
+                  or subject.endswith(".") or len(subject) > 72):
+                  invalid.append(sha[:8])
+          if invalid:
+              errors.append("Corrija os commits " + ", ".join(invalid) +
+                            ". Use feat, fix, refact ou chore, em minúsculas, até 72 caracteres e sem ponto final. Exemplo — feat: add calendar event")
+
+          lines = tests = 0
+          changes = iter(git("diff", "--numstat", "-z", "-M", f"{base}...{head}").split("\0"))
+          for change in changes:
+              if not change:
+                  continue
+              added, removed, path = change.split("\t", 2)
+              if not path:
+                  next(changes)  # Caminho antigo de um arquivo renomeado.
+                  path = next(changes)
+              if added == "-" or re.search(r"(?:^|/)(?:[^/]+\.xcassets/|project\.(?:pbxproj|xcproj)$|Package\.resolved$|Podfile\.lock$)", path):
+                  continue
+              if path.startswith(("Malla/MallaTests/", "Malla/MallaUITests/")):
+                  tests += int(added) + int(removed)
+              else:
+                  lines += int(added) + int(removed)
+
+          body = re.sub(r"(?s)<!--.*?-->", "", pr["body"] or "")
+          if lines > 800:
+              errors.append("Limite de 800 linhas excedido. Separe a entrega em PRs menores.")
+          elif lines > 500 and not re.search(r"(?im)^Justificativa:[ \t]*\S", body):
+              errors.append("Explique o tamanho na descrição do PR em uma linha iniciada por Justificativa: ")
+          elif lines > 300:
+              print(f"::warning::PR grande ({lines} linhas). Considere dividir a entrega.")
+
+          report = [f"**{len(commits)} commits · {lines} linhas alteradas · {tests} linhas de testes à parte**"]
+          for error in errors:
+              print("::error::" + error)
+              report.append("- " + error)
+          message = "\n\n".join(report)
+          summary.write_text(message)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("report=" + json.dumps(message[:4000], ensure_ascii=False), file=output)
+          raise SystemExit(bool(errors))
+
+  feedback:
+    name: PR feedback
+    needs: validate
+    if: >-
+      ${{ !cancelled() && github.repository == 'pedrocanute/mallaExtended' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          needs.validate.outputs.report != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Atualizar um único comentário no PR interno
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPORT: ${{ needs.validate.outputs.report }}
+          RESULT: ${{ needs.validate.result }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/issues"
+          marker='<!-- malla-pr-policy -->'
+          existing=$(gh api --paginate "$endpoint/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- malla-pr-policy -->"))) | .id' | head -1)
+          title="Revisar antes do merge"
+          if [[ "$RESULT" == success ]]; then title="Validação de branch, commits e tamanho aprovada"; fi
+          body=$(printf '%s\n### %s\n\n%s\n\n[Detalhes da validação](%s/actions/runs/%s)' "$marker" "$title" "$(jq -r . <<< "$REPORT")" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          if [[ -n "$existing" ]]; then
+            gh api --silent -X PATCH "$endpoint/comments/$existing" -f body="$body"
+          else
+            gh api --silent -X POST "$endpoint/$PR/comments" -f body="$body"
+          fi
