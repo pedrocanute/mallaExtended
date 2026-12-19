@@ -67,6 +67,7 @@ final class PlanTripViewModel {
     private(set) var isLoadingDestinationCities = false
     private(set) var originCitiesError: String?
     private(set) var destinationCitiesError: String?
+    private var didLoadLuggage = false
     
     /// Whether the trip is round-trip (`true` by default) or outbound-only (`false`).
     var isRoundTrip = true
@@ -175,6 +176,7 @@ final class PlanTripViewModel {
     /// Reloads available registered luggages and preserves valid selections.
     func loadLuggage() async {
         let previousIDs = Set(availableLuggage.map(\.id))
+        let hadLoadedBefore = didLoadLuggage
         do {
             availableLuggage = try await getLuggage.getAllLuggages() ?? []
         } catch {
@@ -182,10 +184,15 @@ final class PlanTripViewModel {
             return
         }
         selectedLuggageIDs.removeAll { id in !availableLuggage.contains { $0.id == id } }
-        if !isEditing, selectedLuggageIDs.isEmpty,
-           let newlyCreated = availableLuggage.first(where: { !previousIDs.contains($0.id) }) {
-            selectedLuggageIDs = [newlyCreated.id]
+        let createdIDs = availableLuggage.map(\.id).filter { !previousIDs.contains($0) }
+        if hadLoadedBefore {
+            for id in createdIDs where !selectedLuggageIDs.contains(id) {
+                selectedLuggageIDs.append(id)
+            }
+        } else if !isEditing, selectedLuggageIDs.isEmpty, let newlyCreated = createdIDs.first {
+            selectedLuggageIDs = [newlyCreated]
         }
+        didLoadLuggage = true
     }
     
     private func fill(from trip: Trip) {
@@ -448,6 +455,15 @@ final class PlanTripViewModel {
     /// Replaces ``selectedLuggageIDs`` with the subset of `ids` that exist in ``availableLuggage``.
     func setSelectedLuggageIDs(_ ids: [UUID]) {
         selectedLuggageIDs = ids.filter { id in availableLuggage.contains { $0.id == id } }
+    }
+    
+    func toggleLuggageSelection(_ id: UUID) {
+        guard availableLuggage.contains(where: { $0.id == id }) else { return }
+        if let index = selectedLuggageIDs.firstIndex(of: id) {
+            selectedLuggageIDs.remove(at: index)
+        } else {
+            selectedLuggageIDs.append(id)
+        }
     }
     
     // MARK: Lembretes
