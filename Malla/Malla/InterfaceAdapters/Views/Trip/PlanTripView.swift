@@ -17,6 +17,7 @@ struct PlanTripView: View {
     private static let addReminderAnchorID = "addReminderAnchor"
 
     @State private var viewModel: PlanTripViewModel
+    @State private var showingAllLuggage = false
     @Environment(Coordinator.self) private var coordinator
     @State private var isGenerating = false
     @State private var pendingFocusReminderID: UUID?
@@ -47,6 +48,16 @@ struct PlanTripView: View {
             if oldValue == .createBag && newValue == nil { Task { await viewModel.loadLuggage() } }
         }
         .onChange(of: viewModel.startDate) { _, _ in viewModel.refreshReminderDates() }
+        .sheet(isPresented: $showingAllLuggage) {
+            SelectLuggageSheet(
+                luggage: viewModel.availableLuggage,
+                initialSelection: viewModel.selectedLuggageIDs
+            ) { ids in
+                viewModel.setSelectedLuggageIDs(ids)
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
     }
     
     // MARK: Formulário
@@ -168,20 +179,59 @@ struct PlanTripView: View {
                     .font(.jakarta(13))
                     .foregroundStyle(MallaTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                createLuggageLink("Criar bagagem")
+                AddRow(title: "Criar bagagem") {
+                    coordinator.presentSheet(.createBag)
+                }
             } else {
                 Text("Selecione as bagagens que você vai levar nesta viagem.")
                     .font(.jakarta(13))
                     .foregroundStyle(MallaTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                ForEach(viewModel.availableLuggage) { bag in
-                    luggageChoice(bag)
+                if let selectedCountText = selectedLuggageCountText {
+                    Text(selectedCountText)
+                        .font(.jakarta(13, weight: .semibold))
+                        .foregroundStyle(MallaTheme.TitleGreen)
                 }
-                createLuggageLink("Criar nova bagagem")
+                luggageCard
+                AddRow(title: "Criar nova bagagem") {
+                    coordinator.presentSheet(.createBag)
+                }
             }
         }
     }
     
+    /// Count of bags already marked for this trip. Hidden while none are selected.
+    private var selectedLuggageCountText: String? {
+        let count = viewModel.selectedLuggageIDs.count
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 bagagem selecionada" : "\(count) bagagens selecionadas"
+    }
+
+    /// One card holding the visible bags, with dividers between rows and the see-more action.
+    private var luggageCard: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(viewModel.visibleLuggage.enumerated()), id: \.element.id) { index, bag in
+                luggageChoice(bag)
+                if index < viewModel.visibleLuggage.count - 1 || viewModel.availableLuggage.count > 3 {
+                    Divider().padding(.horizontal, MallaTheme.margin)
+                }
+            }
+            if viewModel.availableLuggage.count > 3 {
+                Button {
+                    showingAllLuggage = true
+                } label: {
+                    Text("Ver mais bagagens")
+                        .font(.jakarta(14, weight: .semibold))
+                        .foregroundStyle(MallaTheme.TitleGreen)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.horizontal, MallaTheme.margin)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: MallaTheme.cardRadius).fill(MallaTheme.card))
+    }
+
     private func luggageChoice(_ bag: Luggage) -> some View {
         let selected = viewModel.selectedLuggageIDs.contains(bag.id)
         return Button {
@@ -198,25 +248,11 @@ struct PlanTripView: View {
                     .foregroundStyle(selected ? MallaTheme.TitleGreen : MallaTheme.textSecondary)
             }
             .padding(.horizontal, MallaTheme.margin).frame(minHeight: MallaTheme.rowHeight)
-            .background(Capsule().fill(MallaTheme.card)).contentShape(Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(bag.name)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func createLuggageLink(_ title: String) -> some View {
-        Button {
-            coordinator.presentSheet(.createBag)
-        } label: {
-            Text("+ \(title)")
-                .font(.jakarta(14, weight: .semibold))
-                .underline()
-                .foregroundStyle(MallaTheme.TitleGreen)
-                .frame(minHeight: 44, alignment: .leading)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
     }
     
     private var repeatRow: some View {
