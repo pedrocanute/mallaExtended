@@ -463,7 +463,10 @@ final class PlanTripViewModel {
         }
         if startDate == nil { missing.append(.startDate) }
         if type == nil { missing.append(.purpose) }
-        if selectedBags.isEmpty { missing.append(.luggage) }
+        // An existing trip may be saved after its last bag is detached.
+        if selectedBags.isEmpty && (!isEditing || !selectedLuggageIDs.isEmpty) {
+            missing.append(.luggage)
+        }
         return missing
     }
 
