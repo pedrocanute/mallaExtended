@@ -26,6 +26,8 @@ nonisolated enum TripMapper {
             origin: model.origin,
             destination: model.destination,
             luggageIDs: model.luggage ?? [],
+            lastDeletedLuggageID: model.lastDeletedLuggageID,
+            lastDeletedLuggageName: model.lastDeletedLuggageName,
             reminders: (model.reminders ?? []).map(ReminderMapper.toEntity),
             remindersEnabled: model.remindersEnabled,
             isReturnCompleted: model.isReturnCompleted ?? false,
