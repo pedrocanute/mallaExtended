@@ -81,7 +81,9 @@ struct LuggageListView: View {
                                             Label("Itens da bagagem", systemImage: "checklist")
                                         }*/
                                         Button(role: .destructive) {
-                                            viewModel.requestDelete(bag)
+                                            Task {
+                                                await viewModel.requestDelete(bag)
+                                            }
                                         } label: {
                                             Label("Excluir", systemImage: "trash")
                                         }

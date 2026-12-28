@@ -14,7 +14,7 @@ struct LuggageViewTests {
 
     private func makeListViewModel(get: SpyGetLuggageUseCase) -> LuggageListViewModel {
         let delete = DeleteLuggageUseCase(luggageRepository: MockLuggageRepository())
-        return LuggageListViewModel(delete: delete, get: get)
+        return LuggageListViewModel(delete: delete, get: get, getTrips: SpyGetTripUseCase())
     }
 
     private func makeFormViewModel(get: SpyGetLuggageUseCase, luggageID: UUID?) -> SaveLuggageViewModel {
