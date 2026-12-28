@@ -63,6 +63,33 @@ struct TripDetailView: View {
             guard oldValue == .createBag, newValue == nil, selectedSection == .checklist else { return }
             refreshCreatedLuggage()
         }
+        .onChange(of: editor?.selectedLuggageIDs) { _, ids in
+            guard selectedSection == .information, !busy, let editor,
+                  let trip = checklistViewModel.trip, trip.lastDeletedLuggageID != nil,
+                  ids != trip.luggageIDs else { return }
+            isWorking = true
+            Task {
+                defer { isWorking = false }
+                _ = await stageEditorBags(editor)
+            }
+        }
+        .alert("Recuperar itens?", isPresented: Binding(
+            get: { checklistViewModel.recoveryOffer != nil && !coordinator.isSheetVisible },
+            set: { if !$0 { checklistViewModel.dismissRecovery() } }
+        ), presenting: checklistViewModel.recoveryOffer) { offer in
+            ForEach(offer.destinations) { bag in
+                Button(offer.destinations.count == 1 ? "Recuperar" : bag.name) {
+                    checklistViewModel.stageRecovery(offer, into: bag.id)
+                }
+            }
+            Button("Agora não", role: .cancel) { checklistViewModel.dismissRecovery() }
+        } message: { offer in
+            if offer.destinations.count == 1, let bag = offer.destinations.first {
+                Text("Deseja recuperar os itens de “\(offer.sourceName)” em “\(bag.name)” nesta viagem?")
+            } else {
+                Text("Em qual bagagem deseja recuperar os itens de “\(offer.sourceName)” nesta viagem?")
+            }
+        }
         .alert("Não foi possível salvar", isPresented: Binding(
             get: { saveError != nil }, set: { if !$0 { saveError = nil } }
         )) {
@@ -192,7 +219,7 @@ struct TripDetailView: View {
         isWorking = true
         Task {
             defer { isWorking = false }
-            guard await syncDraft(editor) else { return }
+            guard await syncDraft(editor), checklistViewModel.recoveryOffer == nil else { return }
             if editor.hasPlanChanges {
                 guard let saved = await editor.generateList(checklistEdits: checklistViewModel.pendingEdits) else {
                     if !editor.visibleValidationErrors.isEmpty {

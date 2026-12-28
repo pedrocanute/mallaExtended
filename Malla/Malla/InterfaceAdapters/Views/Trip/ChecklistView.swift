@@ -31,7 +31,8 @@ struct ChecklistView: View {
     private var isEditing: Bool { viewModel.isEditing }
     @State private var essentialsExpanded = true
     @State private var showingLuggagePicker = false
-    @State private var showingRemoveBag = false
+    @State private var pendingBagSelection: [UUID]?
+    @State private var bagToRemove: Luggage?
     @State private var showingChecklistCompletion = false
     @State private var showingChecklistReset = false
     @State private var checkmarkFrames: [UUID: CGRect] = [:]
@@ -109,7 +110,8 @@ struct ChecklistView: View {
                     BagChips(
                         bags: viewModel.bags,
                         selected: bagSelection,
-                        onAdd: isEditing ? { openBagPicker() } : nil
+                        onAdd: isEditing ? { openBagPicker() } : nil,
+                        onRemove: isEditing && viewModel.canRemoveBag ? { bagToRemove = $0 } : nil
                     )
 
                     itemSections
@@ -132,30 +134,27 @@ struct ChecklistView: View {
         .onChange(of: isEditing) { _, editing in
             if editing { essentialsExpanded = true }
         }
-        .safeAreaInset(edge: .bottom) {
-            if isEditing, viewModel.canRemoveBag, let bag = viewModel.selectedBag {
-                BottomBar {
-                    PrimaryButton("Excluir \(bag.name)", style: .secondary, isWide: true) {
-                        showingRemoveBag = true
-                    }
-                }
-            }
-        }
         .disabled(viewModel.isSavingChecklist)
-        .sheet(isPresented: $showingLuggagePicker) {
+        .sheet(isPresented: $showingLuggagePicker, onDismiss: {
+            guard let ids = pendingBagSelection else { return }
+            pendingBagSelection = nil
+            Task { if isEditing { await viewModel.addBags(ids) } }
+        }) {
             SelectLuggageSheet(luggage: viewModel.bagsAvailableToAdd, initialSelection: []) { ids in
-                Task { if isEditing { await viewModel.addBags(ids) } }
+                pendingBagSelection = ids
             }
             .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
-        .alert("Excluir \(viewModel.selectedBag?.name ?? "mala")?", isPresented: $showingRemoveBag) {
-            Button("Excluir", role: .destructive) {
-                clearDraft()
-                Task { if isEditing { await viewModel.removeSelectedBag() } }
+        .alert("Remover \(bagToRemove?.name ?? "bagagem") da viagem?", isPresented: Binding(
+            get: { bagToRemove != nil }, set: { if !$0 { bagToRemove = nil } }
+        ), presenting: bagToRemove) { bag in
+            Button("Remover", role: .destructive) {
+                if viewModel.selectedLuggageID == bag.id { clearDraft() }
+                Task { if isEditing { await viewModel.removeBag(bag.id) } }
             }
             Button("Cancelar", role: .cancel) { }
-        } message: {
-            Text("A mala e os itens dela serão removidos desta viagem. Ela continuará cadastrada em Minhas Bagagens.")
+        } message: { _ in
+            Text("A bagagem e seus itens sairão desta viagem. A bagagem continuará disponível em Minhas Bagagens.")
         }
         .alert("Reiniciar lista?", isPresented: $showingChecklistReset) {
             Button("Cancelar", role: .cancel) { }
