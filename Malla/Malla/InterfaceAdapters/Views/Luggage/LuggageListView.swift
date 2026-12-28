@@ -100,11 +100,7 @@ struct LuggageListView: View {
         .background(MallaTheme.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
-        .alert("Tudo certo", isPresented: $state.showSuccessAlert) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text(viewModel.successAlertMessage)
-        }
+        .luggageSuccessAlert(isPresented: $state.showSuccessAlert, message: viewModel.successAlertMessage)
         .alert("Algo deu errado", isPresented: $state.showErrorAlert) {
             Button("OK", role: .cancel) { }
         } message: {

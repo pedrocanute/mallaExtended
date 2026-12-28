@@ -90,6 +90,23 @@ struct LuggageViewTests {
         #expect(viewModel.name == "Blue Backpack")
     }
 
+    @Test("A successful creation closes the form after two seconds without a tap")
+    func creationClosesAutomatically() async throws {
+        let model = makeFormViewModel(get: SpyGetLuggageUseCase(), luggageID: nil)
+        let coordinator = Coordinator()
+        coordinator.presentSheet(.createBag)
+        let host = try HostedView(LuggageFormView(viewModel: model), coordinator: coordinator)
+        defer { host.close() }
+        try await HostedView.settle()
+        model.name = "Mala azul"
+        try #require(await model.save())
+        let start = ContinuousClock.now
+        let closed = try await waitUntil(timeout: .seconds(5)) { coordinator.sheet == nil }
+        #expect(closed)
+        #expect(start.duration(to: .now) >= .seconds(2))
+        #expect(!model.showSuccess)
+    }
+
     @Test("LuggageFormView should not read any luggage when creating")
     func formDoesNotLoadWhenCreating() async throws {
         let get = SpyGetLuggageUseCase()
