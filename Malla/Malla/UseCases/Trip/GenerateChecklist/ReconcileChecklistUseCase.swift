@@ -19,7 +19,8 @@ nonisolated struct ReconcileChecklistUseCase {
         revised: Trip,
         items: [Items],
         isLegacyReturn: Bool,
-        excludedIDs: Set<String> = []
+        excludedIDs: Set<String> = [],
+        recoveredItemIDs: Set<UUID> = []
     ) -> Changes {
         var changes = Changes(excludedIDs: excludedIDs)
         let old = generator.execute(for: previous)
@@ -27,6 +28,15 @@ nonisolated struct ReconcileChecklistUseCase {
         var present = Set<String>()
 
         for item in items where item.tripID == revised.id && item.isReturn == isLegacyReturn {
+            // Keep the chosen destination and values, but count restored suggestions as present.
+            if recoveredItemIDs.contains(item.id) {
+                if !isLegacyReturn, !item.isCustom,
+                   let key = item.catalogID ?? old.first(where: { $0.name == item.name })?.catalogID
+                    ?? new.first(where: { $0.name == item.name })?.catalogID {
+                    present.insert(key)
+                }
+                continue
+            }
             var updated = item
             if !revised.luggageIDs.contains(where: { $0 == item.luggageID }) {
                 updated.luggageID = revised.luggageIDs.first
