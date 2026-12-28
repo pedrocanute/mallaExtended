@@ -6,6 +6,7 @@ import TipKit
 struct TripDetailView: View {
     private enum Section { case checklist, information }
 
+    @Environment(Coordinator.self) private var coordinator
     @State private var selectedSection: Section
     @State private var checklistViewModel: ChecklistViewModel
     @State private var editor: PlanTripViewModel?
@@ -38,7 +39,7 @@ struct TripDetailView: View {
 
             switch selectedSection {
             case .checklist:
-                ChecklistView(viewModel: checklistViewModel, draftSummary: editor?.draftSummary, draft: $itemDraft)
+                ChecklistView(viewModel: checklistViewModel, draftSummary: editor?.draftSummary, draft: $itemDraft, onBeginEditing: beginEditing)
             case .information:
                 information
             }
@@ -57,6 +58,10 @@ struct TripDetailView: View {
                 startEditingOnLoad = false
                 beginEditing()
             }
+        }
+        .onChange(of: coordinator.sheet) { oldValue, newValue in
+            guard oldValue == .createBag, newValue == nil, selectedSection == .checklist else { return }
+            refreshCreatedLuggage()
         }
         .alert("Não foi possível salvar", isPresented: Binding(
             get: { saveError != nil }, set: { if !$0 { saveError = nil } }
@@ -139,6 +144,21 @@ struct TripDetailView: View {
         editor = draft
     }
 
+    /// The checklist can present the creation form while the planning tab is offscreen.
+    private func refreshCreatedLuggage() {
+        guard !busy, let editor else { return }
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            guard await editor.loadLuggage() else {
+                saveError = editor.errorMessage
+                return
+            }
+            guard !editor.selectedLuggageIDs.isEmpty else { return }
+            _ = await stageEditorBags(editor)
+        }
+    }
+
     private func switchSection(_ target: Section) {
         guard !busy, target != selectedSection else { return }
         guard let editor else {
@@ -155,16 +175,16 @@ struct TripDetailView: View {
 
     /// The visible tab owns the current bag selection until the next switch or save.
     private func syncDraft(_ editor: PlanTripViewModel) async -> Bool {
-        if selectedSection == .checklist {
-            guard itemDraft.commit(to: checklistViewModel), let trip = checklistViewModel.trip else { return false }
-            editor.setSelectedLuggageIDs(trip.luggageIDs)
-        } else {
-            guard await checklistViewModel.stageBags(editor.selectedLuggageIDs, available: editor.availableLuggage) else {
-                saveError = checklistViewModel.errorMessage
-                return false
-            }
-        }
+        if selectedSection == .information { return await stageEditorBags(editor) }
+        guard itemDraft.commit(to: checklistViewModel), let trip = checklistViewModel.trip else { return false }
+        editor.setSelectedLuggageIDs(trip.luggageIDs)
         return true
+    }
+
+    private func stageEditorBags(_ editor: PlanTripViewModel) async -> Bool {
+        let success = await checklistViewModel.stageBags(editor.selectedLuggageIDs, available: editor.availableLuggage)
+        if !success { saveError = checklistViewModel.errorMessage }
+        return success
     }
 
     private func confirm() {

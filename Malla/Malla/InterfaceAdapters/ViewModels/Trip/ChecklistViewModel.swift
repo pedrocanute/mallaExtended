@@ -167,6 +167,14 @@ final class ChecklistViewModel {
     var bags: [Luggage] {
         (trip?.luggageIDs ?? []).compactMap { id in luggage.first { $0.id == id } }
     }
+    /// Whether the current trip has at least one available luggage.
+    var hasBags: Bool {
+        !bags.isEmpty
+    }
+    /// Whether the user has any registered luggage.
+    var hasRegisteredLuggage: Bool {
+        !luggage.isEmpty
+    }
     /// Registered luggage that is not in this trip yet (feeds the "add" picker).
     var bagsAvailableToAdd: [Luggage] {
         luggage.filter { !(trip?.luggageIDs.contains($0.id) ?? false) }
@@ -542,7 +550,7 @@ final class ChecklistViewModel {
     /// Adding an unchecked item or changing any checkmark clears manual completion.
     @discardableResult
     func completeChecklist() async -> Bool {
-        guard var current = trip, !isSavingChecklist, !isEditing else { return false }
+        guard var current = trip, hasBags, !isSavingChecklist, !isEditing else { return false }
         isSavingChecklist = true
         defer { isSavingChecklist = false }
 

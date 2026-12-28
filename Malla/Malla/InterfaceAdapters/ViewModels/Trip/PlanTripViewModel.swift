@@ -180,14 +180,15 @@ final class PlanTripViewModel {
     }
 
     /// Reloads available registered luggages and preserves valid selections.
-    func loadLuggage() async {
+    @discardableResult
+    func loadLuggage() async -> Bool {
         let previousIDs = Set(availableLuggage.map(\.id))
         let hadLoadedBefore = didLoadLuggage
         do {
             availableLuggage = try await getLuggage.getAllLuggages() ?? []
         } catch {
             errorMessage = "Não foi possível carregar as bagagens."
-            return
+            return false
         }
         selectedLuggageIDs.removeAll { id in !availableLuggage.contains { $0.id == id } }
         let createdIDs = availableLuggage.map(\.id).filter { !previousIDs.contains($0) }
@@ -199,6 +200,7 @@ final class PlanTripViewModel {
             selectedLuggageIDs = [newlyCreated]
         }
         didLoadLuggage = true
+        return true
     }
     
     private func fill(from trip: Trip) {
