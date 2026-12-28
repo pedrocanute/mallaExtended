@@ -32,7 +32,8 @@ nonisolated enum TripMapper {
             remindersEnabled: model.remindersEnabled,
             isReturnCompleted: model.isReturnCompleted ?? false,
             isRoundTrip: model.isRoundTrip ?? true,
-            isChecklistManuallyCompleted: model.isChecklistManuallyCompleted ?? false
+            // Older saves may still be marked complete after losing their last bag.
+            isChecklistManuallyCompleted: model.luggage?.isEmpty == false && model.isChecklistManuallyCompleted == true
         )
     }
 

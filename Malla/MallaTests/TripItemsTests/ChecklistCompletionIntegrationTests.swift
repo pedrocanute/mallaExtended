@@ -94,6 +94,37 @@ struct ChecklistCompletionIntegrationTests {
     
     // MARK: - Luggage deletion
 
+    @Test("An older trip saved as complete without bags opens as incomplete")
+    func ignoreStaleCompletionWithoutBags() async throws {
+        let (_, container) = try mock.makeSUT()
+        let model = try mock.seedTrip(in: container)
+        model.luggage = []
+        model.isChecklistManuallyCompleted = true
+        try container.mainContext.save()
+
+        let checklist = try await load(model.id, in: container)
+        #expect(checklist.trip?.isChecklistManuallyCompleted == false)
+        #expect(!checklist.isChecklistCompleted)
+    }
+
+    @Test("Deleting the last registered bag reopens both the checklist and its trip card")
+    func deleteLastBagClearsCompletion() async throws {
+        let (container, tripID, bagID) = try await makeTrip()
+        let checklist = try await load(tripID, in: container)
+        try await complete(checklist)
+        try await SwiftDataLuggageRepository(modelContainer: container).delete(id: bagID)
+
+        let stored = try #require(ModelContext(container).fetch(FetchDescriptor<TripModel>()).first)
+        #expect(stored.isChecklistManuallyCompleted == false)
+        #expect(stored.lastDeletedLuggageID == bagID)
+        let reloaded = try await load(tripID, in: container)
+        #expect(!reloaded.hasBags && !reloaded.isChecklistCompleted)
+        let cards = makeFactory(in: container).makeTripListViewModel()
+        await cards.loadTrips()
+        let card = try #require(cards.trips.first { $0.id == tripID })
+        #expect(!cards.isChecklistCompleted(for: card))
+    }
+
     @Test("Deleting luggage should preserve its recovery information")
     func deleteLuggagePreservesRecoveryInformation() async throws {
         let (container, tripID, bagID) = try await makeTrip()

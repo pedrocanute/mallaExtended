@@ -56,6 +56,9 @@ actor SwiftDataLuggageRepository: LuggageRepository {
                     trip.lastDeletedLuggageName = luggageModel.name
                 }
                 trip.luggage?.removeAll { $0 == targetId }
+                if trip.luggage?.isEmpty == true {
+                    trip.isChecklistManuallyCompleted = false
+                }
             }
             
             modelContext.delete(luggageModel)
