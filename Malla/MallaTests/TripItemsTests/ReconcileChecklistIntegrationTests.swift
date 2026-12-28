@@ -196,6 +196,39 @@ struct ReconcileChecklistIntegrationTests {
         #expect(!result.activeItems.contains { $0.catalogID == "sunscreen" })
     }
 
+    @Test("Detaching one bag keeps its items out of the remaining bag until reattached", arguments: [0, 1])
+    func detachOneBag(index: Int) async throws {
+        let (_, container) = try mock.makeSUT()
+        let first = try mock.seedRegisteredLuggage(in: container)
+        let second = try mock.seedRegisteredLuggage(in: container, name: "Mochila")
+        let trip = try await createTrip(container, bag: first)
+        let editor = factory(container).makePlanTripViewModel(tripID: trip.id)
+        await editor.load()
+        editor.setSelectedLuggageIDs([first, second])
+        let twoBags = try #require(await editor.generateList())
+        let list = try await load(twoBags, in: container)
+        let detached = twoBags.luggageIDs[index]
+        list.selectedLuggageID = detached
+        try #require(await list.addItem(name: "Livro", essential: false, quantity: 2))
+        let book = try #require(list.items.first { $0.isCustom })
+        await list.toggle(book)
+        let original = list.activeItems
+
+        list.beginEditing()
+        await list.removeBag(detached)
+        editor.setSelectedLuggageIDs(try #require(list.trip).luggageIDs)
+        let saved = try #require(await editor.generateList(checklistEdits: list.pendingEdits))
+        let remaining = try await load(saved, in: container)
+        #expect(remaining.activeItems == original.filter { $0.luggageID != detached })
+
+        remaining.beginEditing()
+        await remaining.addBags([detached])
+        editor.setSelectedLuggageIDs(try #require(remaining.trip).luggageIDs)
+        let restored = try #require(await editor.generateList(checklistEdits: remaining.pendingEdits))
+        let reloaded = try await load(restored, in: container)
+        #expect(reloaded.activeItems == original)
+    }
+
     @Test("Detaching the last bag saves an empty trip and keeps the bag and its checklist available")
     func detachLastBag() async throws {
         let (_, container) = try mock.makeSUT()
