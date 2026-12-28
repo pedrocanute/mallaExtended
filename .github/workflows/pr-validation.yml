@@ -50,7 +50,7 @@ jobs:
           if not re.fullmatch(rf"(feature|fixes|refact)/{word}/{word}", branch):
               errors.append("Use uma branch como feature/calendar/add-event, fixes/calendar/fix-date ou refact/calendar/extract-service.")
 
-          commits = git("rev-list", f"{base}..{head}").splitlines()
+          commits = git("rev-list", "--no-merges", f"{base}..{head}").splitlines()
           invalid = []
           for sha in commits:
               subject = git("show", "-s", "--format=%B", sha).split("\n", 1)[0]
