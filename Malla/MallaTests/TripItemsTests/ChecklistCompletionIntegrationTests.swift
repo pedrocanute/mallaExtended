@@ -91,7 +91,77 @@ struct ChecklistCompletionIntegrationTests {
         try #require(saved)
         try #require(viewModel.trip?.isChecklistManuallyCompleted == true)
     }
+    
+    // MARK: - Luggage deletion
 
+    @Test("Deleting luggage should preserve its recovery information")
+    func deleteLuggagePreservesRecoveryInformation() async throws {
+        let (container, tripID, bagID) = try await makeTrip()
+
+        let luggageRepository = SwiftDataLuggageRepository(
+            modelContainer: container
+        )
+        
+        try await luggageRepository.delete(id: bagID)
+        let tripRepository = SwiftDataTripRepository(
+            modelContainer: container
+        )
+
+        let trips = try await tripRepository.get()
+        let savedTrip = try #require(trips.first)
+        
+        #expect(savedTrip.id == tripID)
+        #expect(savedTrip.luggageIDs.isEmpty)
+        #expect(savedTrip.lastDeletedLuggageID == bagID)
+        #expect(savedTrip.lastDeletedLuggageName == "Mala Registrada")
+        await #expect(throws: LuggageError.notFound) {
+            try await luggageRepository.getLuggage(id: bagID)
+        }
+    }
+    
+    @Test("Deleting luggage should preserve checklist items")
+    func deleteLuggagePreservesItems() async throws {
+        let (container, tripID, bagID) = try await makeTrip()
+
+        let itemsRepository = SwiftDataTripItemsRepository(
+            modelContainer: container
+        )
+
+        let luggageRepository = SwiftDataLuggageRepository(
+            modelContainer: container
+        )
+        
+        let items = try await itemsRepository.getChecklistItems(
+            luggages: [bagID],
+            tripID: tripID
+        )
+
+        let originalItem = try #require(items.first)
+
+        try await itemsRepository.updateChecked(
+            id: originalItem.id,
+            isChecked: true
+        )
+        try await luggageRepository.delete(id: bagID)
+        
+        let reader = SwiftDataTripItemsRepository(
+            modelContainer: container
+        )
+
+        let savedItems = try await reader.getChecklistItems(
+            luggages: [bagID],
+            tripID: tripID
+        )
+
+        let savedItem = try #require(savedItems.first)
+        
+        #expect(savedItems.count == 1)
+        #expect(savedItem.id == originalItem.id)
+        #expect(savedItem.quantity == 3)
+        #expect(savedItem.name == "Camisetas")
+        #expect(savedItem.isChecked)
+    }
+    
     // MARK: - Completion
 
     @Test("Manual completion survives a reload with no checked items and keeps the trip active")
