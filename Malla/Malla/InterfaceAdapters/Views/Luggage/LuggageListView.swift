@@ -122,7 +122,7 @@ struct LuggageListView: View {
                 viewModel.cancelDelete()
             }
         } message: { bag in
-            Text("A bagagem \"\(bag.name)\" será removida permanentemente. Esta ação não pode ser desfeita.")
+            Text(viewModel.deleteConfirmationMessage(for: bag))
         }
         .onChange(of: coordinator.luggagePath.count) { _, count in
             if count == 0 { Task { await viewModel.load() } }

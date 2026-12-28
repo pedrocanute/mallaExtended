@@ -68,6 +68,21 @@ final class LuggageListViewModel {
         : errorMessage
     }
     
+    /// Builds the deletion confirmation message based on how
+    /// many trips currently use the selected luggage.
+    func deleteConfirmationMessage(for luggage: Luggage) -> String {
+        switch affectedTripsCount {
+        case 0:
+            return "A bagagem \"\(luggage.name)\" será removida permanentemente. Esta ação não pode ser desfeita."
+
+        case 1:
+            return "A bagagem \"\(luggage.name)\" está sendo utilizada em 1 viagem. Ao excluí-la, seus itens deixarão de aparecer no checklist."
+
+        default:
+            return "A bagagem \"\(luggage.name)\" está sendo utilizada em \(affectedTripsCount) viagens. Ao excluí-la, seus itens deixarão de aparecer nos checklists."
+        }
+    }
+    
     /// Creates the view model.
     ///
     /// - Parameters:
